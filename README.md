@@ -1,6 +1,7 @@
 # Financial News NLP & Portfolio Stress-Testing Service
 
-[![CI](https://github.com/Yashveer-dev/Financial-Risk-Engine/actions/workflows/ci.yml/badge.svg)](https://github.com/Yashveer-dev/Financial-Risk-Engine/actions/workflows/ci.yml)
+[![CI & Deploy Pages](https://github.com/Yashveer-dev/Financial-Risk-Engine/actions/workflows/ci.yml/badge.svg)](https://github.com/Yashveer-dev/Financial-Risk-Engine/actions/workflows/ci.yml)
+**Live 3D Contagion Globe:** [https://yashveer-dev.github.io/Financial-Risk-Engine/](https://yashveer-dev.github.io/Financial-Risk-Engine/)
 
 Built during **S&P Global & CRISIL Code to Connect 2026** *(Phase II / Case Study Round Finalist)*.
 
