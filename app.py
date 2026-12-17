@@ -49,7 +49,7 @@ st.sidebar.header("📥 Ingestion Data Control")
 input_option = st.sidebar.radio("Select Ingestion Mode", [
     "Preset High-Risk Feed (Benchmark)",
     "Live Global Financial Wire (Real-Time Multi-Region)",
-    "Live MarketWatch Wire (Free & Zero-Key)",
+    "Live GDELT 2.0 Global Wire (Free & Zero-Key)",
     "Live NewsAPI Feed",
     "Live Finnhub Feed",
     "Custom Text Input"
@@ -81,16 +81,17 @@ elif input_option == "Live Global Financial Wire (Real-Time Multi-Region)":
         source_name = "Reuters (Live Fallback)"
         input_text = "Reserve Bank of India raises policy rates amid persistent retail inflation pressure."
 
-elif input_option == "Live MarketWatch Wire (Free & Zero-Key)":
-    live_items = DataIngestionPipe.fetch_marketwatch_rss(max_records=5)
+elif input_option == "Live GDELT 2.0 Global Wire (Free & Zero-Key)":
+    gdelt_query = st.sidebar.text_input("GDELT Topic Query", "banking OR inflation OR default OR sanction")
+    live_items = DataIngestionPipe.fetch_gdelt_news(query=gdelt_query, max_records=5)
     if live_items:
         live_options = {f"[{i['source']}] {i['text'][:60]}...": i for i in live_items}
-        sel_label = st.sidebar.selectbox("Select Live Market Headline", list(live_options.keys()))
+        sel_label = st.sidebar.selectbox("Select Live GDELT Headline", list(live_options.keys()))
         source_name = live_options[sel_label]["source"]
         input_text = live_options[sel_label]["text"]
     else:
-        st.sidebar.info("MarketWatch live feed momentarily offline; fallback active.")
-        source_name = "Dow Jones Wire"
+        st.sidebar.info("GDELT live feed momentarily offline; fallback active.")
+        source_name = "GDELT Wire (Fallback)"
         input_text = "Federal Reserve signals aggressive rate tightening as inflationary pressure accelerates."
 
 elif input_option == "Live NewsAPI Feed":

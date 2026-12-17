@@ -129,6 +129,7 @@ class RiskSignal(BaseModel):
     headline_or_text: str
     entity_mentioned: str
     sentiment_score: float = Field(..., description="Normalized score from -1.0 (Very Negative) to +1.0 (Very Positive)")
+    scoring_engine: str = Field(default="financial_lexicon", description="NLP scorer used: ProsusAI/finbert-hf-api, ProsusAI/finbert-local, or financial_lexicon")
     event_classification: str = Field(..., description="Category: Geopolitical, Macroeconomic, Credit Event, Merger/Acquisition, Product Launch")
     impact_score: int = Field(..., description="Severity rating from 1 to 10")
     trigger_stress_test: bool = Field(..., description="True if impact_score >= 7")
@@ -328,25 +329,63 @@ class RiskEngineNLP:
             "partners": 0.45, "innovation": 0.6
         }
 
-    def _extract_sentiment(self, text: str) -> float:
-        """Calculates normalized sentiment (-1.0 to 1.0) with multi-tiered fallback."""
+    def _query_finbert_hf_api(self, text: str) -> Optional[float]:
+        """Calls HuggingFace Serverless Inference API for ProsusAI/finbert when HF_API_TOKEN is configured."""
+        token = os.getenv("HF_API_TOKEN", "").strip()
+        if not token:
+            return None
+        url = "https://router.huggingface.co/hf-inference/models/ProsusAI/finbert"
+        body = json.dumps({"inputs": text[:512]}).encode("utf-8")
+        req = urllib.request.Request(
+            url,
+            data=body,
+            headers={
+                "Authorization": f"Bearer {token}",
+                "Content-Type": "application/json",
+                "User-Agent": "FinancialRiskEngine/2.0",
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                payload = json.loads(resp.read().decode("utf-8"))
+                candidates = payload[0] if isinstance(payload, list) and payload and isinstance(payload[0], list) else payload
+                if isinstance(candidates, list) and candidates:
+                    top = max(candidates, key=lambda x: float(x.get("score", 0.0)))
+                    label = str(top.get("label", "")).lower()
+                    score = float(top.get("score", 0.0))
+                    if label == "negative":
+                        return round(-abs(score), 2)
+                    if label == "positive":
+                        return round(abs(score), 2)
+                    return 0.0
+        except Exception:
+            return None
+        return None
+
+    def _extract_sentiment_with_source(self, text: str) -> tuple[float, str]:
+        """Calculates normalized sentiment (-1.0 to 1.0) and reports which scorer ran."""
+        hf_remote = self._query_finbert_hf_api(text)
+        if hf_remote is not None:
+            return hf_remote, "ProsusAI/finbert-hf-api"
+
         if self.use_hf:
             fb = get_finbert_sentiment()
             if fb:
                 try:
-                    res = fb(text)[0]
+                    res = fb(text[:512])[0]
                     label = res['label'].lower()
                     score = float(res['score'])
                     if label == 'negative':
-                        return round(-abs(score), 2)
+                        return round(-abs(score), 2), "ProsusAI/finbert-local"
                     elif label == 'positive':
-                        return round(abs(score), 2)
+                        return round(abs(score), 2), "ProsusAI/finbert-local"
                     else:
-                        return 0.0
+                        return 0.0, "ProsusAI/finbert-local"
                 except Exception:
                     pass
 
-        # Financial Lexicon Analysis (Institutional Domain Sentiment)
+        # Financial Lexicon Analysis
         text_lower = text.lower()
         score = 0.0
         matches = 0
@@ -361,16 +400,20 @@ class RiskEngineNLP:
 
         if matches > 0:
             avg_score = score / matches
-            return round(max(-1.0, min(1.0, avg_score)), 2)
+            return round(max(-1.0, min(1.0, avg_score)), 2), "financial_lexicon"
 
         tb = get_textblob()
         if tb:
             try:
-                return round(float(tb(text).sentiment.polarity), 2)
+                return round(float(tb(text).sentiment.polarity), 2), "textblob_fallback"
             except Exception:
                 pass
 
-        return 0.0
+        return 0.0, "financial_lexicon"
+
+    def _extract_sentiment(self, text: str) -> float:
+        score, _ = self._extract_sentiment_with_source(text)
+        return score
 
     def _classify_event(self, text: str) -> str:
         """Standardized Basel/CRISIL Event Taxonomy Classification."""
@@ -511,7 +554,7 @@ class RiskEngineNLP:
         )
 
     def process_text(self, source: str, text: str, forced_geo: Optional[Dict[str, Any]] = None) -> RiskSignal:
-        sentiment = self._extract_sentiment(text)
+        sentiment, scoring_engine = self._extract_sentiment_with_source(text)
         category = self._classify_event(text)
         impact = self._calculate_impact_score(sentiment, category, text)
         entity = self._extract_entity(text)
@@ -522,6 +565,7 @@ class RiskEngineNLP:
             headline_or_text=text,
             entity_mentioned=entity,
             sentiment_score=sentiment,
+            scoring_engine=scoring_engine,
             event_classification=category,
             impact_score=impact,
             trigger_stress_test=(impact >= 7),
